@@ -7,7 +7,42 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="app-shell">
+  <main id="entryPage" class="entry-page">
+    <section class="entry-card account-section" aria-labelledby="entryTitle">
+      <div class="entry-brand"><span aria-hidden="true">✉</span> MINHA VAGA</div>
+      <h1 id="entryTitle">Entrar no painel</h1>
+      <p>Conecte seu Gmail para acompanhar suas candidaturas.</p>
+      <button type="button" id="resumeAccount" hidden></button>
+      <div id="loginFields">
+          <form id="accountForm">
+            <label>E-mail do Gmail<input id="accountEmail" type="email" autocomplete="username" required placeholder="voce@gmail.com"></label>
+            <label>Senha de aplicativo<input id="accountPass" type="password" autocomplete="off" required placeholder="16 caracteres"></label>
+            <p>Use a senha de aplicativo gerada na sua Conta Google.</p>
+            <button type="button" id="appPasswordHelp">Gerar senha de aplicativo ↗</button>
+            <button type="submit" id="accountConnect">Conectar conta</button>
+
+          </form>
+      </div>
+
+      <p id="accountFeedback" role="status" aria-live="polite"></p>
+      <button type="button" id="entryDemo">Explorar demonstração →</button>
+
+    </section>
+  </main>
+  <dialog id="accountDialog" class="account-dialog account-section" aria-labelledby="dialogTitle">
+    <header><h2 id="dialogTitle">Minha conta</h2><button id="closeAccount" type="button" aria-label="Fechar" autofocus>×</button></header>
+    <section class="account-identity">
+      <span id="accountGlyph" aria-hidden="true">@</span>
+      <div><small id="connectionLabel"></small><strong id="dialogAddress"></strong></div>
+    </section>
+    <div class="account-actions">
+      <button id="editAccount" type="button" aria-expanded="false" aria-controls="dialogFields">Trocar conta</button>
+      <button id="accountDisconnect" type="button" hidden>Desconectar</button>
+    </div>
+    <div id="dialogFields" hidden></div>
+    <p id="dialogFeedback" role="status" aria-live="polite"></p>
+  </dialog>
+  <div class="app-shell" hidden>
     <!-- Painel Lateral Esquerdo: Marca, Filtros e Ações -->
     <aside class="sidebar" aria-label="Filtros e controles">
       <div class="brand-row">
@@ -44,6 +79,11 @@
       </div>
 
       <div class="sidebar-scroll">
+        <section class="filter-group account-section profile-card">
+          <div class="group-label">Minha conta</div>
+          <p id="accountState"></p>
+          <button aria-haspopup="dialog" aria-controls="accountDialog" id="manageAccount" type="button">Gerenciar conta ↗</button>
+        </section>
         <section class="filter-group">
           <div class="group-label">Período da busca</div>
           <div class="segmented" role="radiogroup" aria-label="Período da busca">

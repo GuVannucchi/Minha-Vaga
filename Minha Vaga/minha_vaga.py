@@ -8,6 +8,9 @@ import json
 import os
 import re
 import sys
+import ssl
+from contextvars import ContextVar
+from conta import saved
 import sqlite3
 import hashlib
 import time
@@ -160,9 +163,8 @@ def actionable_info(body: str) -> str:
 def load_dotenv(env_path: Path | None = None) -> None:
     """Carrega pares KEY=VALUE de um .env na pasta do script, sem sobrescrever o ambiente."""
     env_path = env_path or Path(__file__).with_name(".env")
-    if not env_path.is_file():
-        return
-    for line_number, raw_line in enumerate(env_path.read_text(encoding="utf-8-sig").splitlines(), start=1):
+    lines = env_path.read_text(encoding="utf-8-sig").splitlines() if env_path.is_file() else []
+    for line_number, raw_line in enumerate(lines, start=1):
         line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
@@ -181,8 +183,34 @@ def load_dotenv(env_path: Path | None = None) -> None:
 BASE = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
 
 
+_profile = ContextVar("gmail_profile", default=None)
+
+
+def load_profile(base):
+    load_dotenv(base / ".env")
+    profile = saved(base)
+    _profile.set(profile)
+    return profile[0] if profile is not None else os.getenv("EMAIL_USERNAME", "")
+
+
+def storage():
+    profile = _profile.get()
+    if not profile or profile[0].casefold() == os.getenv("EMAIL_USERNAME","").casefold():
+        return BASE
+    root = Path(os.environ["LOCALAPPDATA"]) / "MinhaVaga" / hashlib.sha256(profile[0].encode()).hexdigest()
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def webhook_url():
+    profile = _profile.get()
+    if profile is not None and (not profile[0] or profile[0].casefold() != os.getenv("EMAIL_USERNAME","").casefold()):
+        return ""
+    return os.getenv("DISCORD_WEBHOOK_URL","").strip()
+
+
 def outbox():
-    db = sqlite3.connect(BASE / ".notificacoes.sqlite3", timeout=30)
+    db = sqlite3.connect(storage() / ".notificacoes.sqlite3", timeout=30)
     db.execute("CREATE TABLE IF NOT EXISTS avisos (chave TEXT PRIMARY KEY, dados TEXT, discord_id TEXT)")
     with db:
         db.execute("BEGIN IMMEDIATE")
@@ -208,7 +236,7 @@ def arrival_floor(mailbox, host, user, folder):
 
 
 def remember(key, row):
-    if os.getenv("DISCORD_WEBHOOK_URL", "").strip():
+    if webhook_url():
         with closing(outbox()) as db, db:
             db.execute("INSERT OR IGNORE INTO avisos(chave, dados) VALUES (?, ?)", (key, json.dumps(row)))
 
@@ -227,7 +255,7 @@ def discord_request(request):
 
 
 def cleanup_discord_messages() -> None:
-    webhook = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
+    webhook = webhook_url()
     if not webhook:
         return
     parts = urlsplit(webhook)
@@ -235,7 +263,7 @@ def cleanup_discord_messages() -> None:
     query["with_components"] = "true"
     query["wait"] = "true"
     webhook = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
-    state_path = Path(__file__).with_name(".discord_messages.json")
+    state_path = storage() / ".discord_messages.json"
     try:
         message_ids = json.loads(state_path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -274,7 +302,7 @@ def cleanup_discord_messages() -> None:
 
 
 def send_discord(results: list[tuple[str, dict[str, Any]]]) -> None:
-    webhook = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
+    webhook = webhook_url()
     if not webhook or not results:
         return
     parts = urlsplit(webhook)
@@ -301,11 +329,12 @@ def send_discord(results: list[tuple[str, dict[str, Any]]]) -> None:
         components = []
         thread_id = str(item.get("thread_id", "")).strip()
         if message_id or thread_id.isdigit():
+            account = quote(item.get("account") or "0", safe="@")
             if thread_id.isdigit():
                 # Gmail web uses the hexadecimal form of its IMAP thread ID.
-                gmail_url = f"https://mail.google.com/mail/u/0/#all/{int(thread_id):x}"
+                gmail_url = f"https://mail.google.com/mail/u/{account}/#all/{int(thread_id):x}"
             else:
-                gmail_url = "https://mail.google.com/mail/u/0/#search/" + quote(f"rfc822msgid:{message_id}", safe="")
+                gmail_url = f"https://mail.google.com/mail/u/{account}/#search/" + quote(f"rfc822msgid:{message_id}", safe="")
             components = [{"type": 1, "components": [{"type": 2, "style": 5, "label": "Abrir email no Gmail", "url": gmail_url}]}]
         payload = json.dumps({"embeds": [embed], "components": components, "allowed_mentions": {"parse": []}}).encode("utf-8")
         request = Request(webhook, data=payload, headers={"Content-Type": "application/json", "User-Agent": "MinhaVaga/1.0"}, method="POST")
@@ -331,6 +360,10 @@ def scan(days: int | None, limit: int, folder: str, mark_read: bool = False, unr
     username = os.getenv("EMAIL_USERNAME", "").strip()
     password = os.getenv("EMAIL_PASSWORD", "")
     port = int(os.getenv("EMAIL_IMAP_PORT", "993"))
+    profile = _profile.get()
+    if profile is not None:
+        username, password = profile
+        host, port = "imap.gmail.com", 993
     if not host or not username or not password:
         raise RuntimeError("Configure EMAIL_IMAP_HOST, EMAIL_USERNAME e EMAIL_PASSWORD. Consulte README.md.")
 
@@ -340,13 +373,13 @@ def scan(days: int | None, limit: int, folder: str, mark_read: bool = False, unr
     historical = review and days is not None
     if historical and mark_read:
         raise ValueError("A revisão por período usa somente leitura.")
-    state_path = Path(__file__).with_name(".processed_emails.json")
+    state_path = storage() / ".processed_emails.json"
     try:
         processed = set() if review else set(json.loads(state_path.read_text(encoding="utf-8")))
     except FileNotFoundError:
         processed = set()
     processed_now = set(processed)
-    with imaplib.IMAP4_SSL(host, port, timeout=30) as mailbox:
+    with imaplib.IMAP4_SSL(host, port, timeout=30, ssl_context=ssl.create_default_context()) as mailbox:
         mailbox.login(username, password)
         if folder.lower() == "all":
             status, boxes = mailbox.list()
@@ -432,7 +465,7 @@ def scan(days: int | None, limit: int, folder: str, mark_read: bool = False, unr
                         mail_date = parsedate_to_datetime(message.get("Date", "")).isoformat()
                     except (TypeError, ValueError, OverflowError):
                         mail_date = message.get("Date", "")
-                    results.append({"data": mail_date, "remetente": decode_header_value(message.get("From")), "assunto": subject, "tipo": ", ".join(categories), "areas": areas, "informacao": actionable_info(body), "links": relevant_links(body), "message_id": message.get("Message-ID", ""), "thread_id": gmail_thread_id, "uid": uid.decode("ascii", errors="replace")})
+                    results.append({"account": username, "data": mail_date, "remetente": decode_header_value(message.get("From")), "assunto": subject, "tipo": ", ".join(categories), "areas": areas, "informacao": actionable_info(body), "links": relevant_links(body), "message_id": message.get("Message-ID", ""), "thread_id": gmail_thread_id, "uid": uid.decode("ascii", errors="replace")})
                     if not historical:
                         remember(username.casefold() + "|" + stable_key, results[-1])
                 if mark_read:
@@ -459,12 +492,13 @@ def main() -> int:
     if args.dias < 1 or args.limite < 0:
         parser.error("--dias precisa ser maior que zero e --limite não pode ser negativo.")
     try:
-        load_dotenv()
+        if not load_profile(BASE):
+            raise RuntimeError("Conecte sua conta no dashboard para usar a automação.")
         cleanup_discord_messages()
         results, scanned = scan(args.dias, args.limite, args.pasta, mark_read=args.marcar_como_lido, unread_only=args.nao_lidos)
         with closing(outbox()) as db:
             pending = [(k,json.loads(v)) for k,v in db.execute("SELECT chave,dados FROM avisos WHERE dados IS NOT NULL AND chave NOT IN (SELECT chave FROM pendentes_anteriores) ORDER BY rowid")]
-        if pending and os.getenv("DISCORD_WEBHOOK_URL", "").strip():
+        if pending and webhook_url():
             results = [item for _,item in pending]
         send_discord(pending)
     except (RuntimeError, imaplib.IMAP4.error, OSError, ValueError) as exc:

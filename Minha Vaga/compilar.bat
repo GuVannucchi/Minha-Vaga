@@ -21,14 +21,14 @@ echo [1/4] Fechando o app, se estiver aberto...
 taskkill /f /im "Minha Vaga.exe" >nul 2>nul
 
 echo [2/4] Instalando dependencias (pyinstaller e pywebview)...
-%PY% -m pip install pyinstaller pywebview
+%PY% -m pip install pyinstaller pywebview pywin32
 if errorlevel 1 goto erro
 
 echo [3/4] Gerando o executavel...
 if exist "Minha Vaga.spec" (
   %PY% -m PyInstaller --noconfirm --clean "Minha Vaga.spec"
 ) else (
-  %PY% -m PyInstaller --noconfirm --clean --onefile --windowed --name "Minha Vaga" --icon "minha-vaga.ico" --add-data "ui;ui" --add-data "minha-vaga.ico;." dashboard.py
+  %PY% -m PyInstaller --noconfirm --clean --onefile --windowed --hidden-import win32timezone --name "Minha Vaga" --icon "minha-vaga.ico" --add-data "ui;ui" --add-data "minha-vaga.ico;." dashboard.py
 )
 if errorlevel 1 goto erro
 

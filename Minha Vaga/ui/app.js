@@ -117,11 +117,11 @@ function gmailUrl(row) {
   if (!row) return "";
   if (row.thread_id && /^\d+$/.test(String(row.thread_id))) {
     const hex = BigInt(row.thread_id).toString(16);
-    return `https://mail.google.com/mail/u/0/#all/${hex}`;
+    return `https://mail.google.com/mail/u/${encodeURIComponent(row.account || "0")}/#all/${hex}`;
   }
   if (row.message_id) {
     const cleanId = String(row.message_id).replace(/^<|>$/g, "");
-    return `https://mail.google.com/mail/u/0/#search/${encodeURIComponent("rfc822msgid:" + cleanId)}`;
+    return `https://mail.google.com/mail/u/${encodeURIComponent(row.account || "0")}/#search/${encodeURIComponent("rfc822msgid:" + cleanId)}`;
   }
   return "";
 }
@@ -422,7 +422,114 @@ async function runDemo() {
   applyBackendSnapshot(snap);
 }
 
+const entry = document.getElementById("entryPage");
+const shell = document.querySelector(".app-shell");
+function presentEntry() {
+  shell.hidden = true;
+  entry.hidden = false;
+  document.getElementById("accountPass").value = "";
+  document.getElementById("accountFeedback").textContent = "";
+  const resume = document.getElementById("resumeAccount");
+  (resume.hidden ? document.getElementById("accountEmail") : resume).focus();
+}
+function presentDashboard() {
+  entry.hidden = true;
+  shell.hidden = false;
+  el.scanBtn.focus();
+}
+async function resumeAccount() {
+  const snap = await window.pywebview.api.start_scan(1, false, true);
+  applyBackendSnapshot(snap);
+  presentDashboard();
+  if (snap.busy) ensurePolling();
+}
+
+const dialog = document.getElementById("accountDialog");
+const form = document.getElementById("accountForm");
+const fields = document.getElementById("dialogFields");
+const edit = document.getElementById("editAccount");
+let activeAddress = "";
+let saving = false;
+
+function editCredentials(expanded) {
+  fields.hidden = !expanded;
+  edit.setAttribute("aria-expanded", String(expanded));
+  edit.textContent = expanded ? "Cancelar alteração" : activeAddress ? "Trocar conta" : "Conectar Gmail";
+  document.getElementById("accountPass").value = "";
+  document.getElementById("accountEmail").value = activeAddress;
+  document.getElementById("dialogFeedback").textContent = "";
+  if (expanded) document.getElementById("accountEmail").focus();
+}
+
+function manageAccount() {
+  fields.append(form);
+  editCredentials(false);
+  dialog.showModal();
+}
+
+function finishManagement() {
+  document.getElementById("accountPass").value = "";
+  document.getElementById("loginFields").append(form);
+  dialog.close();
+  if (!shell.hidden) document.getElementById("manageAccount").focus();
+}
+
+function showAccount(email) {
+  activeAddress = email || "";
+  document.getElementById("connectionLabel").textContent = email ? "Gmail conectado" : "Conta do Gmail";
+  document.getElementById("dialogAddress").textContent = email || "Nenhuma conta conectada";
+  document.getElementById("accountGlyph").textContent = email ? email[0].toUpperCase() : "@";
+  const resume = document.getElementById("resumeAccount");
+  resume.hidden = !email;
+  resume.textContent = email ? "Continuar como " + email : "";
+  document.getElementById("accountState").textContent = email || "Nenhuma conta conectada";
+  document.getElementById("accountEmail").value = email || "";
+  document.getElementById("accountDisconnect").hidden = !email;
+}
+
+async function configureAccount(disconnect) {
+  if (saving) return;
+  saving = true;
+  const managing = dialog.open;
+  const feedback = document.getElementById(managing ? "dialogFeedback" : "accountFeedback");
+  const secret = document.getElementById("accountPass");
+  const password = secret.value;
+  secret.value = "";
+  const controls = Array.from((managing ? dialog : entry).querySelectorAll("button,input"));
+  controls.forEach(control => control.disabled = true);
+  feedback.textContent = disconnect ? "Desconectando…" : "Verificando acesso ao Gmail…";
+  try {
+    const result = await window.pywebview.api.configure_account(document.getElementById("accountEmail").value, password, disconnect);
+    if (result.error) { feedback.textContent = result.error; return; }
+    showAccount(result.email);
+    applyBackendSnapshot(result.snapshot);
+    feedback.textContent = disconnect ? "Conta desconectada." : "Gmail conectado.";
+    if (managing) finishManagement();
+    if (!disconnect) await resumeAccount();
+    else presentEntry();
+  } catch {
+    feedback.textContent = "Não foi possível concluir. Tente novamente.";
+  } finally {
+    saving = false;
+    controls.forEach(control => control.disabled = false);
+  }
+}
+
 function bindEvents() {
+  document.getElementById("manageAccount").onclick = manageAccount;
+  document.getElementById("closeAccount").onclick = finishManagement;
+  edit.onclick = () => editCredentials(fields.hidden);
+  dialog.oncancel = event => { event.preventDefault(); if (!saving) finishManagement(); };
+  dialog.onclick = event => {
+    if (saving || event.target !== dialog) return;
+    const r = dialog.getBoundingClientRect();
+    if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) finishManagement();
+  };
+  document.getElementById("resumeAccount").onclick = resumeAccount;
+  document.getElementById("entryDemo").onclick = async () => { await runDemo(); presentDashboard(); };
+  document.getElementById("appPasswordHelp").onclick = () => openExternal("https://myaccount.google.com/apppasswords");
+  document.getElementById("accountForm").onsubmit = event => { event.preventDefault(); configureAccount(false); };
+  document.getElementById("accountDisconnect").onclick = () => configureAccount(true);
   el.themeToggle.addEventListener("click", () => {
     applyTheme(state.theme === "Branco" ? "Preto" : "Branco", true);
   });
@@ -462,6 +569,7 @@ function bindEvents() {
   el.readerBackdrop.addEventListener("click", closeMobileReader);
 
   document.addEventListener("keydown", (e) => {
+    if (dialog.open || !entry.hidden || e.target.closest(".account-section")) return;
     if (e.key === "/" && document.activeElement !== el.searchInput) {
       e.preventDefault();
       el.searchInput.focus();
@@ -500,11 +608,11 @@ async function bootstrap() {
     return;
   }
   const boot = await window.pywebview.api.init();
+  showAccount(await window.pywebview.api.account_email());
   applyTheme(boot.theme || "Branco", false);
   applyBackendSnapshot(boot.snapshot);
-  if (boot.snapshot?.busy) {
-    ensurePolling();
-  }
+  if (boot.demo) { await runDemo(); presentDashboard(); }
+  else presentEntry();
 }
 
 window.addEventListener("pywebviewready", bootstrap);

@@ -9,7 +9,7 @@ No painel, você pode revisar as mensagens de hoje, dos últimos 7 dias ou dos �
 Com Python 3.10 ou superior, abra um terminal na pasta do projeto e execute:
 
 ```powershell
-python -m pip install pywebview
+python -m pip install pywebview pywin32
 python dashboard.py --demo
 ```
 
@@ -17,10 +17,10 @@ A demonstração funciona sem conta de e-mail ou webhook. Para conferir um resul
 
 ## Use sua conta do Gmail
 
-1. Copie `.env.example` para `.env`.
-2. Preencha `EMAIL_IMAP_HOST`, `EMAIL_IMAP_PORT`, `EMAIL_USERNAME` e `EMAIL_PASSWORD` com os dados da sua conta IMAP. No Gmail, use uma senha de aplicativo.
-3. Se quiser receber notificações, preencha `DISCORD_WEBHOOK_URL` com o webhook do canal escolhido.
-4. Abra o painel com `python dashboard.py`.
+Ao abrir o executável, use a tela **Entrar no painel**. Para conectar um novo Gmail, informe o endereço do Gmail e a senha de aplicativo do Google e clique em **Conectar conta**. O painel verifica o acesso antes de salvar a credencial no Gerenciador de Credenciais do usuário do Windows. Nas próximas aberturas, escolha **Continuar como** para usar a conta salva. A opção **Explorar demonstração** abre os exemplos sem Gmail. Dentro do painel, abra **Gerenciar conta** para trocar de endereço. Use **Desconectar** para remover a senha salva. O agendamento da mesma instalação utiliza a conta selecionada.
+
+Quem já configurou o aplicativo pelo arquivo `.env` pode continuar usando-o. Para usar Discord com uma conta conectada no painel, configure o webhook no `.env` e defina `EMAIL_USERNAME` com o mesmo endereço.
+
 
 | Como você usa | Quais e-mails entram | O que acontece no Gmail |
 | --- | --- | --- |

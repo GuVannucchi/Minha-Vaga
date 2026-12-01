@@ -1,0 +1,28 @@
+.env
+.env.*
+!.env.example
+*.sqlite3*
+*.log
+*.lock
+.result*.json
+.processed_emails.json
+.discord_messages.json
+resultados.*
+build/
+dist/
+__pycache__/
+*.exe
+
+# Minha Vaga: gerados e dados locais
+__pycache__/
+build/
+dist/
+Minha Vaga.exe
+.env
+.notificacoes.sqlite3
+.discord_messages.json
+.processed_emails.json
+.automacao.lock
+resultados.txt
+resultados.json
+resultados.csv

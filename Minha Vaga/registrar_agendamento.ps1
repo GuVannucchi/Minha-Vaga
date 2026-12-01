@@ -1,12 +1,11 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $taskName = 'Minha vaga - Atualizar emails'
 $taskDir = Split-Path -Parent $PSCommandPath
 $runner = Join-Path $taskDir 'rodar_minha_vaga.cmd'
 $script = Join-Path $taskDir 'minha_vaga.py'
-$envFile = Join-Path $taskDir '.env'
 
-if (!(Test-Path -LiteralPath $runner) -or !(Test-Path -LiteralPath $script) -or !(Test-Path -LiteralPath $envFile)) {
-    throw 'Falta rodar_minha_vaga.cmd, minha_vaga.py ou .env na pasta do agente.'
+if (!(Test-Path -LiteralPath $runner) -or !(Test-Path -LiteralPath $script)) {
+    throw 'Falta rodar_minha_vaga.cmd, minha_vaga.py na pasta do agente.'
 }
 
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()

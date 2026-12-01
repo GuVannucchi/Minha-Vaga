@@ -7,7 +7,8 @@ from pathlib import Path
 import webview
 
 from exemplos import demo_scan
-from minha_vaga import load_dotenv, scan
+from minha_vaga import load_profile, scan
+import conta
 
 BASE = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
 ASSETS = Path(getattr(sys, "_MEIPASS", BASE))
@@ -116,24 +117,31 @@ class Bridge:
         }
 
     def init(self) -> dict:
+        # A tela de entrada escolhe quando iniciar uma consulta real.
         with self._lock:
-            already_started = self._started
-            self._started = True
-            snap = self._snapshot()
-            theme = self._theme
+            return {"theme": self._theme, "snapshot": self._snapshot(), "demo": "--demo" in sys.argv}
 
-        if not already_started:
-            if "--demo" in sys.argv:
-                snap = self.run_demo(1, False)
-            elif (BASE / ".env").is_file():
-                snap = self.start_scan(1, False, True)
-            else:
-                with self._lock:
-                    self._state["status"] = "Experimente a demonstração ou configure o .env para consultar o Gmail."
-                    self._seq += 1
-                    snap = self._snapshot()
+    def account_email(self):
+        return load_profile(BASE)
 
-        return {"theme": theme, "snapshot": snap}
+    def configure_account(self, address, password, disconnect=False):
+        with self._lock:
+            if self._state["busy"]:
+                return {"error": "Aguarde a conclusão da busca para trocar de conta."}
+            try:
+                if disconnect:
+                    conta.persist(BASE, "desconectado", "")
+                    email = ""
+                else:
+                    email = conta.connect(BASE, address, password)
+            except ValueError as exc:
+                return {"error": str(exc)}
+            except Exception:
+                return {"error": "Falha na conexão ou ao salvar no Windows. Tente novamente."}
+            self._state.update(rows=[], scanned=0, searched=False, error="", scope="Aguardando",
+                               status="Conta conectada. Escolha um período e clique em Buscar e-mails." if email else "Conta desconectada.")
+            self._seq += 1
+            return {"email": email, "snapshot": self._snapshot()}
 
     def get_state(self) -> dict:
         with self._lock:
@@ -210,7 +218,8 @@ class Bridge:
 
         def worker():
             try:
-                load_dotenv(BASE / ".env")
+                if not load_profile(BASE):
+                    raise ValueError("Abra Minha conta e conecte seu Gmail.")
                 rows, scanned = scan(
                     days_arg,
                     0,
