@@ -31,12 +31,25 @@ CANDIDATE = re.compile(r"\b(candidatura|processo seletivo|application|candidate|
 QUESTIONNAIRE = re.compile(r"\b(questionário|questionario|questionnaire|assessment|avaliação técnica|teste técnico|teste tecnico|coding challenge|teste online|formulário de candidatura|application form)\b", re.I)
 ADVANCEMENT = re.compile(r"\b(próxima etapa|proxima etapa|next step|avançou|avancou|advance[sd]? to|entrevista agendada|interview scheduled|convite para entrevista|interview invitation|aprovad[oa]|selecionad[oa]|contratad[oa]|approved|hired|oferta de emprego|job offer|reprovad[oa]|não selecionad[oa]|nao selecionad[oa]|rejeitad[oa]|not selected|rejected|retorno sobre sua candidatura|atualização da candidatura|application update)\b", re.I)
 NEW_VACANCY = re.compile(r"\b(nova vaga|novas vagas|vaga aberta|vagas abertas|vaga disponível|vaga disponivel|oportunidade de emprego|posição aberta|posicao aberta|new job|job opening|job openings|position open|we are hiring|estamos contratando|apply now)\b", re.I)
+APPLICATION_END = re.compile(
+    r"\bn[aã]o (?:vamos|iremos|poderemos) (?:dar continuidade|prosseguir|seguir)"
+    r" (?:com (?:a )?|[àa] )sua (?:candidatura|participaç[ãa]o)\b", re.I
+)
+OPENING_ROLE = re.compile(
+    r"\b(?:abriu (?:uma? )?(?:vaga|oportunidade)|vaga (?:de|para|em)|"
+    r"oportunidades? para o cargo de)\s+([^.!?\n]{1,100})", re.I
+)
+HR_INTRO = re.compile(r"\b(?:faço parte|faco parte|sou) (?:do|da) "
+                      r"(?:equipe de |time de )?(?:rh|recursos humanos|recrutamento)\b", re.I)
+OPENING_INVITE = re.compile(r"\b(?:abriu (?:uma? )?(?:vaga|oportunidade)|quero esta vaga|"
+                            r"ver vaga|envie (?:uma |sua )?candidatura|candidate-se)\b", re.I)
+DIRECT_OFFER = re.compile(r"\btemos oportunidades? para o cargo de\s+\w+", re.I)
 PROFILE_NOISE = re.compile(r"\b(perfil de vaga|perfil profissional|vagas recomendadas|recommended for you|com base no seu perfil|based on your profile|preferências de vaga|job preferences|atualize seu perfil|update your profile|complete seu perfil)\b", re.I)
 NOISE = re.compile(r"\b(descadastrar|unsubscribe|promoção|promocao|desconto|cupom|frete grátis|frete gratis|compre agora|oferta imperdível|oferta imperdivel|newsletter|view in browser|view online|viajar|travel|cashback|fidelidade|pontos e resgate)\b", re.I)
 
 AREAS = {
-    "tecnologia": re.compile(r"\b(tecnologia|tech|ti|information technology|software|desenvolvedor[ae]?|developer|programador[ae]?|programming|engenheir[oa] de software|software engineer|dados|data analyst|data engineer|cientista de dados|cybersegurança|cibersegurança|cybersecurity|infraestrutura|cloud|nuvem|devops|qa|quality assurance|suporte técnico|suporte de ti|product manager|produto digital|ux/ui|frontend|front[- ]end|backend|back[- ]end|full[- ]stack|inteligência artificial|machine learning)\b", re.I),
-    "administrativo": re.compile(r"\b(administrativ[oa]|administração|administracao|administrative|assistente administrativo|auxiliar administrativo|office assistant|back office|recursos humanos|rh|human resources|financeiro|financial|contabilidade|accounting|faturamento|billing|compras|procurement|secretária|secretaria|secretary|recepcionista|receptionist|operations assistant|assistente de operações|assistente de operacoes|analista administrativo)\b", re.I),
+    "tecnologia": re.compile(r"\b(tecnologia|inform[aá]tica|tech|ti|information technology|software|desenvolvedor[ae]?|developer|programador[ae]?|programming|engenheir[oa] de software|software engineer|dados|data analyst|data engineer|cientista de dados|cybersegurança|cibersegurança|cybersecurity|infraestrutura|cloud|nuvem|devops|qa|quality assurance|suporte técnico|suporte de ti|product manager|produto digital|ux/ui|frontend|front[- ]end|backend|back[- ]end|full[- ]stack|inteligência artificial|machine learning)\b", re.I),
+    "administrativo": re.compile(r"\b(administrativ[oa]|administração|administracao|administrative|assistente administrativo|auxiliar administrativo|(?:auxiliar|assistente) de escrit[oó]rio|office assistant|back office|recursos humanos|rh|human resources|financeiro|financial|contabilidade|accounting|faturamento|billing|compras|procurement|secretária|secretaria|secretary|recepcionista|receptionist|operations assistant|assistente de operações|assistente de operacoes|analista administrativo)\b", re.I),
 }
 
 
@@ -118,13 +131,26 @@ def classify(subject: str, body: str) -> tuple[list[str], list[str]]:
     if NOISE.search(subject) or PROFILE_NOISE.search(subject):
         return [], []
     areas = [name for name, pattern in AREAS.items() if pattern.search(text)]
+    words = re.sub(r"https?://\S+", " ", text)
+    words = re.sub(r"[ \t\r\f\v]+", " ", words)
+    stated_roles = [match.group(1) for match in OPENING_ROLE.finditer(words)]
+    role_areas = [name for name, pattern in AREAS.items()
+                  if any(pattern.search(role) for role in stated_roles)]
+    direct_offer = HR_INTRO.search(words) and DIRECT_OFFER.search(words) and re.search(
+        r"\b(?:sal[aá]rio|escala|hor[aá]rios dispon[ií]veis)\b", words, re.I
+    )
     categories = []
     candidate_context = bool(CANDIDATE.search(text))
     if candidate_context and QUESTIONNAIRE.search(text):
         categories.append("questionario")
-    if candidate_context and ADVANCEMENT.search(text):
+    if candidate_context and (ADVANCEMENT.search(text) or APPLICATION_END.search(' '.join(words.split()))):
         categories.append("avanco_candidatura")
-    if areas and NEW_VACANCY.search(text) and not PROFILE_NOISE.search(subject):
+    if categories:
+        return categories, []
+    if (role_areas and OPENING_INVITE.search(words)) or direct_offer:
+        categories.append("vaga_nova")
+        areas = role_areas
+    elif areas and NEW_VACANCY.search(text):
         categories.append("vaga_nova")
     if "vaga_nova" not in categories:
         areas = []
