@@ -19,7 +19,7 @@ from urllib.error import HTTPError
 from datetime import date, timedelta
 from email.header import decode_header, make_header
 from email.message import Message
-from email.utils import parsedate_to_datetime
+from email.utils import parseaddr, parsedate_to_datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -110,25 +110,57 @@ def decode_part(part: Message) -> str:
         return payload.decode("utf-8", errors="replace")
 
 
+# Alguns serviços enviam a folha de estilos como texto na alternativa text/plain.
+CSS_SELECTOR = r"(?:[.#][\w-]+|\*|body|html|table|tbody|tr|td|th|div|span|img|p|a|h[1-6])(?:\[[^\]\n]+\]|[.#:][\w-]+)*"
+CSS_RULE = re.compile(
+    rf"(?<![\w-]){CSS_SELECTOR}(?:[\s,>+~]+{CSS_SELECTOR})*\s*"
+    r"\{\s*[-\w]+\s*:[^{}]*\}", re.I
+)
+CSS_MEDIA = re.compile(r"@media\b[^{}]*\{\s*\}", re.I)
+IMAGE_REF = re.compile(
+    r"!\[[^\]\n]*\]\([^\n)]*\)|(?:data:image/[\w.+-]+;base64,|cid:)\S+"
+    r"|https?://[^\s<>]+?\.(?:png|jpe?g|gif|webp|svg|bmp|avif)(?:[?#][^\s<>]*)?(?=\s|$)", re.I
+)
+
+
+def clean_body(text: str, is_html: bool) -> str:
+    if is_html or re.search(r"<(?:html|style|table|body|div|img|p|a)\b[^>]*>", text, re.I):
+        parser = HTMLText()
+        parser.feed(text)
+        parser.close()
+        text = " ".join(parser.parts)
+    if "{" in text:
+        text = CSS_MEDIA.sub(" ", CSS_RULE.sub(" ", text))
+    return IMAGE_REF.sub(" ", text).strip()
+
+
 def get_body(message: Message) -> str:
     plain: list[str] = []
     html: list[str] = []
     for part in message.walk() if message.is_multipart() else [message]:
         if part.get_content_disposition() == "attachment":
             continue
-        if part.get_content_type() == "text/plain":
-            plain.append(decode_part(part))
-        elif part.get_content_type() == "text/html":
-            parser = HTMLText()
-            parser.feed(decode_part(part))
-            html.append(" ".join(parser.parts))
+        kind = part.get_content_type()
+        if kind in {"text/plain", "text/html"}:
+            cleaned = clean_body(decode_part(part), kind == "text/html")
+            if cleaned:
+                (html if kind == "text/html" else plain).append(cleaned)
     return "\n".join(plain if plain else html)
 
 
-def classify(subject: str, body: str) -> tuple[list[str], list[str]]:
+def classify(subject: str, body: str, sender: str = "") -> tuple[list[str], list[str]]:
     text = f"{subject}\n{body[:30000]}"
     text = re.sub(r"mantenha-se informado sobre sua candidatura", "", text, flags=re.I)
     if NOISE.search(subject) or PROFILE_NOISE.search(subject):
+        return [], []
+    display, address = parseaddr(sender)
+    local, _, domain = address.casefold().rpartition("@")
+    if local == "newsletter" and (domain == "thenewscc.com.br" or domain.endswith(".thenewscc.com.br")):
+        return [], []
+    editorial_sender = re.search(r"\b(?:newsletter|notícias|noticias|daily digest|the news)\b",
+                                 f"{display} {local}".replace("_", " "), re.I)
+    editorial_copy = re.search(r"\b(?:leitores|compartilhe (?:essa|esta) notícia|edição de hoje|manchetes)\b", text, re.I)
+    if editorial_sender and editorial_copy and not (OPENING_INVITE.search(subject) or NEW_VACANCY.search(subject)):
         return [], []
     areas = [name for name, pattern in AREAS.items() if pattern.search(text)]
     words = re.sub(r"https?://\S+", " ", text)
@@ -159,7 +191,7 @@ def classify(subject: str, body: str) -> tuple[list[str], list[str]]:
 
 def relevant_links(body: str) -> list[str]:
     found: list[str] = []
-    action = re.compile(r"(preencher|responder|iniciar|realizar|complete|fill out|take|start|schedule|agendar|marcar).{0,55}(question[aá]rio|assessment|teste|test|formul[aá]rio|interview|entrevista)|question[aá]rio obrigat[oó]rio|required assessment|pr[oó]xima etapa|next step|candidate portal|application portal|candidate-se|candidatar-se|apply now|inscreva-se na vaga", re.I)
+    action = re.compile(r"(preencher|respond(?:er|a)|iniciar|realizar|complete|fill out|take|start|schedule|agendar|marcar).{0,55}(question[aá]rio|assessment|teste|test|formul[aá]rio|interview|entrevista)|question[aá]rio obrigat[oó]rio|required assessment|pr[oó]xima etapa|next step|candidate portal|application portal|candidate-se|candidatar-se|apply now|inscreva-se na vaga", re.I)
     for match in re.finditer(r"https?://[^\s<>\"']+", body, re.I):
         url = match.group(0).rstrip(".,);]")
         context = body[max(0, match.start() - 220):match.start() + 80]
@@ -485,13 +517,14 @@ def scan(days: int | None, limit: int, folder: str, mark_read: bool = False, unr
                 subject = decode_header_value(message.get("Subject"))
                 safe_print(f"  Assunto: {subject or '(sem assunto)'}", flush=True)
                 body = get_body(message)
-                categories, areas = classify(subject, body)
+                sender = decode_header_value(message.get("From"))
+                categories, areas = classify(subject, body, sender)
                 if categories:
                     try:
                         mail_date = parsedate_to_datetime(message.get("Date", "")).isoformat()
                     except (TypeError, ValueError, OverflowError):
                         mail_date = message.get("Date", "")
-                    results.append({"account": username, "data": mail_date, "remetente": decode_header_value(message.get("From")), "assunto": subject, "tipo": ", ".join(categories), "areas": areas, "informacao": actionable_info(body), "links": relevant_links(body), "message_id": message.get("Message-ID", ""), "thread_id": gmail_thread_id, "uid": uid.decode("ascii", errors="replace")})
+                    results.append({"account": username, "data": mail_date, "remetente": sender, "assunto": subject, "tipo": ", ".join(categories), "areas": areas, "informacao": actionable_info(body), "links": relevant_links(body), "message_id": message.get("Message-ID", ""), "thread_id": gmail_thread_id, "uid": uid.decode("ascii", errors="replace")})
                     if not historical:
                         remember(username.casefold() + "|" + stable_key, results[-1])
                 if mark_read:
