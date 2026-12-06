@@ -1607,3 +1607,150 @@ html[data-theme="Preto"] .link-item:hover {
 .account-dialog :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 #dialogFeedback:empty { margin:0; }
 @media(prefers-reduced-motion:reduce){.account-dialog[open],#dialogFields:not([hidden]){animation:none;}}
+
+/* Superfícies translúcidas e iluminação compartilhadas pelos dois temas. */
+:root {
+  --glass-fill: rgba(255, 255, 255, .69);
+  --glass-edge: rgba(100, 118, 168, .23);
+  --glass-light: rgba(255, 255, 255, .86);
+  --glass-shadow: rgba(49, 65, 115, .09);
+  --glass-glow: rgba(110, 144, 255, .20);
+  --glass-base: #eaf0f8;
+  --glass-accent: #3547bb;
+}
+html[data-theme="Preto"] {
+  --glass-fill: rgba(29, 34, 48, .74);
+  --glass-edge: rgba(179, 194, 231, .18);
+  --glass-light: rgba(226, 236, 255, .095);
+  --glass-shadow: rgba(0, 0, 0, .23);
+  --glass-glow: rgba(110, 124, 244, .19);
+  --glass-base: #10141d;
+  --glass-accent: #b0bcff;
+}
+html[data-theme] :is(.main, .entry-page, .sidebar, .reader) {
+  background: radial-gradient(ellipse at 92% 0%, var(--glass-glow), transparent 53%),
+              linear-gradient(150deg, var(--glass-base), var(--bg) 80%);
+}
+html[data-theme] :is(.msg-card, .sender-card, .reader-body-card, .status-card,
+                     .toggle-card, .profile-card, .entry-card, .account-identity, .account-dialog) {
+  background: linear-gradient(145deg, var(--glass-light), transparent 58%), var(--glass-fill);
+  border: 1px solid var(--glass-edge);
+  border-radius: 18px;
+  box-shadow: inset 0 1px var(--glass-light), 0 4px 14px var(--glass-shadow);
+  backdrop-filter: blur(12px);
+}
+html[data-theme] :is(.msg-card:hover, .toggle-card:hover, .profile-card:focus-within) {
+  border-color: var(--glass-accent);
+}
+html[data-theme] :is(.msg-card.selected, .toggle-card[aria-checked="true"]) {
+  background: linear-gradient(110deg, var(--glass-glow), transparent), var(--glass-fill);
+  border-color: var(--glass-accent);
+}
+html[data-theme] :is(.entry-card, .account-dialog) {
+  border-radius: 24px;
+  backdrop-filter: blur(24px);
+  box-shadow: inset 0 1px var(--glass-light), 0 18px 54px var(--glass-shadow);
+}
+.account-dialog::backdrop {
+  background: rgba(14, 19, 36, .38);
+  backdrop-filter: blur(6px);
+}
+html[data-theme="Preto"] :is(#accountGlyph, #editAccount, #entryDemo, #resumeAccount, #appPasswordHelp) {
+  color: var(--glass-accent);
+}
+@media (prefers-reduced-transparency: reduce) {
+  html[data-theme] {
+    --glass-fill: var(--surface);
+    --glass-light: transparent;
+  }
+  html[data-theme] .account-dialog::backdrop { backdrop-filter: none; }
+}
+
+/* Janela principal de vidro sobre o fundo da aplicação. */
+:root {
+  --workspace-margin: clamp(10px, 1.65vw, 30px);
+  --workspace-sky: radial-gradient(ellipse at 15% 8%, #bdcafa, transparent 58%),
+                   radial-gradient(ellipse at 85% 83%, #b3dcd9, transparent 56%), #e9eaf6;
+  --workspace-pane: rgba(248, 251, 255, .55);
+  --workspace-side: rgba(241, 247, 255, .28);
+}
+html[data-theme="Preto"] {
+  --workspace-sky: radial-gradient(ellipse at 12% 8%, #313959, transparent 58%),
+                   radial-gradient(ellipse at 92% 82%, #193d46, transparent 56%), #11141f;
+  --workspace-pane: rgba(19, 24, 38, .62);
+  --workspace-side: rgba(153, 178, 208, .045);
+}
+html[data-theme] body, html[data-theme] .entry-page { background: var(--workspace-sky); }
+.app-shell::backdrop { background: transparent; }
+dialog.app-shell {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: calc(100% - 2 * var(--workspace-margin));
+  height: calc(100% - 2 * var(--workspace-margin));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  color: var(--ink);
+  background: linear-gradient(135deg, var(--glass-light), transparent 45%), var(--workspace-pane);
+  border: 1px solid var(--glass-edge);
+  border-radius: 24px;
+  box-shadow: inset 0 1px var(--glass-light), 0 8px 24px var(--glass-shadow);
+  backdrop-filter: blur(26px) saturate(125%);
+}
+html[data-theme] .app-shell > :is(.sidebar, .main, .reader) {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+html[data-theme] .app-shell > .sidebar {
+  border-right: 1px solid var(--glass-edge);
+  background: var(--workspace-side);
+}
+html[data-theme] .app-shell > .reader {
+  border-left: 1px solid var(--glass-edge);
+  background: var(--workspace-side);
+}
+html[data-theme] .app-shell > .main { padding: 18px 16px 12px; }
+@media (max-width: 1120px) {
+  html[data-theme] .app-shell > .reader {
+    inset: 0 0 0 auto;
+    background: var(--glass-base);
+    background: linear-gradient(125deg, var(--glass-light), transparent), var(--glass-fill);
+    backdrop-filter: blur(24px);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  dialog.app-shell { background: var(--glass-base); backdrop-filter: none; }
+}
+
+/* Luz atrás do vidro, inclusive na camada nativa do diálogo. */
+html[data-theme="Branco"] {
+  --workspace-sky: radial-gradient(ellipse at 7% 12%, #a2b6ee 0%, transparent 48%),
+                   radial-gradient(ellipse at 95% 85%, #99d7d5 0%, transparent 47%),
+                   linear-gradient(115deg, #dae7fb 15%, #ede4fa 60%, #dceff2);
+  --workspace-pane: rgba(250, 253, 255, .23);
+  --workspace-side: rgba(248, 252, 255, .23);
+  --glass-fill: rgba(255, 255, 255, .53);
+  --glass-light: rgba(255, 255, 255, .63);
+  --glass-edge: rgba(85, 110, 163, .29);
+  --glass-shadow: rgba(44, 69, 117, .14);
+  --muted: #46546a;
+}
+html[data-theme="Branco"] .app-shell::backdrop { background: var(--workspace-sky); }
+html[data-theme="Branco"] dialog.app-shell {
+  border-color: rgba(255, 255, 255, .83);
+  box-shadow: inset 0 1px white, 0 8px 24px var(--glass-shadow);
+}
+html[data-theme="Branco"] :is(.segmented, .search-wrap, .link-item, .account-section input) {
+  background-color: var(--glass-fill);
+  border-color: var(--glass-edge);
+}
+@media (prefers-reduced-transparency: reduce) {
+  html[data-theme="Branco"] {
+    --glass-fill: var(--surface);
+    --glass-light: transparent;
+  }
+}

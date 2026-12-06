@@ -438,7 +438,19 @@ def scan(days: int | None, limit: int, folder: str, mark_read: bool = False, unr
         processed = set()
     processed_now = set(processed)
     with imaplib.IMAP4_SSL(host, port, timeout=30, ssl_context=ssl.create_default_context()) as mailbox:
-        mailbox.login(username, password)
+        gmail = host.casefold() == "imap.gmail.com"
+        if gmail:
+            password = "".join(password.split())
+        try:
+            mailbox.login(username, password)
+        except imaplib.IMAP4.error as exc:
+            refusal = str(exc).casefold()
+            if gmail and any(reason in refusal for reason in ("authenticationfailed", "invalid credentials", "application-specific password")):
+                raise RuntimeError(
+                    "O Gmail recusou o login. Em Gerenciar conta, escolha Trocar conta "
+                    "e conecte o mesmo endereço com uma nova senha de aplicativo do Google."
+                ) from None
+            raise
         if folder.lower() == "all":
             status, boxes = mailbox.list()
             if status != "OK":
@@ -553,8 +565,8 @@ def main() -> int:
     try:
         if not load_profile(BASE):
             raise RuntimeError("Conecte sua conta no dashboard para usar a automação.")
-        cleanup_discord_messages()
         results, scanned = scan(args.dias, args.limite, args.pasta, mark_read=args.marcar_como_lido, unread_only=args.nao_lidos)
+        cleanup_discord_messages()
         with closing(outbox()) as db:
             pending = [(k,json.loads(v)) for k,v in db.execute("SELECT chave,dados FROM avisos WHERE dados IS NOT NULL AND chave NOT IN (SELECT chave FROM pendentes_anteriores) ORDER BY rowid")]
         if pending and webhook_url():

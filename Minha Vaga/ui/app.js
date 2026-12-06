@@ -424,7 +424,10 @@ async function runDemo() {
 
 const entry = document.getElementById("entryPage");
 const shell = document.querySelector(".app-shell");
+shell.addEventListener("cancel", event => event.preventDefault());
+
 function presentEntry() {
+  if (shell.open) shell.close();
   shell.hidden = true;
   entry.hidden = false;
   document.getElementById("accountPass").value = "";
@@ -435,6 +438,7 @@ function presentEntry() {
 function presentDashboard() {
   entry.hidden = true;
   shell.hidden = false;
+  if (!shell.open) shell.showModal();
   el.scanBtn.focus();
 }
 async function resumeAccount() {

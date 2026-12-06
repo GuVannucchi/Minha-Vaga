@@ -27,6 +27,17 @@ class BuscaTest(unittest.TestCase):
                     self.assertEqual(len(rows), expected)
                     self.assertEqual(scanned, expected + 1)
 
+    def test_gmail_recusa_senha_de_aplicativo(self):
+        config = {"EMAIL_IMAP_HOST": "imap.gmail.com", "EMAIL_USERNAME": "teste@example.org",
+                  "EMAIL_PASSWORD": "abcd efgh ijkl mnop"}
+        with patch.dict(os.environ, config), patch.object(agent.imaplib, "IMAP4_SSL") as server:
+            box = server.return_value.__enter__.return_value
+            box.login.side_effect = agent.imaplib.IMAP4.error("[AUTHENTICATIONFAILED] Invalid credentials")
+            with self.assertRaisesRegex(RuntimeError, "senha de aplicativo"):
+                agent.scan(1, 0, "INBOX", review=True)
+            box.login.assert_called_once_with("teste@example.org", "abcdefghijklmnop")
+            box.select.assert_not_called()
+
     def test_busca_manual_imap(self):
         msg = EmailMessage()
         msg["Subject"] = "Questionário da candidatura"
