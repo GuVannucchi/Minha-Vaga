@@ -4,16 +4,18 @@ import argparse
 import csv
 import email
 import imaplib
+import getpass
 import json
 import os
 import re
 import sys
 import ssl
 from contextvars import ContextVar
-from conta import saved
+import conta
 import sqlite3
 import hashlib
 import time
+from tempfile import NamedTemporaryFile
 from contextlib import closing
 from urllib.error import HTTPError
 from datetime import date, timedelta
@@ -218,10 +220,10 @@ def actionable_info(body: str) -> str:
     return " ".join(picked[:4])[:900]
 
 
-def load_dotenv(env_path: Path | None = None) -> None:
-    """Carrega pares KEY=VALUE de um .env na pasta do script, sem sobrescrever o ambiente."""
-    env_path = env_path or Path(__file__).with_name(".env")
-    lines = env_path.read_text(encoding="utf-8-sig").splitlines() if env_path.is_file() else []
+SECRET_ENV_KEYS = {"EMAIL_PASSWORD", "DISCORD_WEBHOOK_URL"}
+
+
+def dotenv_pairs(lines):
     for line_number, raw_line in enumerate(lines, start=1):
         line = raw_line.strip()
         if not line or line.startswith("#"):
@@ -235,20 +237,79 @@ def load_dotenv(env_path: Path | None = None) -> None:
             raise RuntimeError(f"Nome de variável inválido na linha {line_number} do .env.")
         if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
             value = value[1:-1]
-        os.environ.setdefault(key, value)
+        yield key, value
+
+
+def load_dotenv(env_path: Path | None = None) -> None:
+    """Carrega apenas a configuração não sigilosa do .env."""
+    env_path = env_path or Path(__file__).with_name(".env")
+    lines = env_path.read_text(encoding="utf-8-sig").splitlines() if env_path.is_file() else []
+    for key, value in dotenv_pairs(lines):
+        if key not in SECRET_ENV_KEYS:
+            os.environ.setdefault(key, value)
+
+
+def protect_dotenv(base):
+    path = base / ".env"
+    if not path.is_file():
+        return False
+    original = path.read_bytes()
+    lines = original.decode("utf-8-sig").splitlines(keepends=True)
+    settings = {}
+    for key, value in dotenv_pairs(lines):
+        settings.setdefault(key, value)
+    if not any(settings.get(key) for key in SECRET_ENV_KEYS):
+        return False
+
+    email = settings.get("EMAIL_USERNAME", "").strip()
+    password = "".join(settings.get("EMAIL_PASSWORD", "").split())
+    webhook = settings.get("DISCORD_WEBHOOK_URL", "")
+    if not email:
+        raise ValueError("Preencha EMAIL_USERNAME antes de migrar as credenciais.")
+    if password and settings.get("EMAIL_IMAP_HOST", "").casefold() != "imap.gmail.com":
+        raise ValueError("A migração de senha pelo Gerenciador de Credenciais está disponível para Gmail.")
+
+    profile = conta.saved(base)
+    if webhook and not conta.saved_webhook(base, email):
+        conta.persist_webhook(base, email, webhook)
+        if conta.saved_webhook(base, email) != webhook:
+            raise RuntimeError("Não foi possível confirmar o webhook no Windows.")
+    if password and profile is None:
+        conta.persist(base, email, password)
+        if conta.saved(base) != (email, password):
+            raise RuntimeError("Não foi possível confirmar a credencial do Gmail no Windows.")
+
+    safe_lines = [line for line in lines if line.partition("=")[0].strip() not in SECRET_ENV_KEYS]
+    with NamedTemporaryFile(dir=base, delete=False) as staged:
+        staged.write("".join(safe_lines).encode("utf-8"))
+    replacement = Path(staged.name)
+    try:
+        if path.read_bytes() != original:
+            raise RuntimeError("O .env foi alterado durante a migração. Execute o comando novamente.")
+        replacement.replace(path)
+    finally:
+        replacement.unlink(missing_ok=True)
+    return True
 
 
 BASE = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
 
 
 _profile = ContextVar("gmail_profile", default=None)
+_discord_webhook = ContextVar("discord_webhook", default="")
 
 
 def load_profile(base):
     load_dotenv(base / ".env")
-    profile = saved(base)
+    profile = conta.saved(base)
     _profile.set(profile)
-    return profile[0] if profile is not None else os.getenv("EMAIL_USERNAME", "")
+    configured_email = os.getenv("EMAIL_USERNAME", "").strip()
+    email = profile[0] if profile is not None else configured_email
+    url = conta.saved_webhook(base, email) if email else ""
+    if not url and email and email.casefold() == configured_email.casefold():
+        url = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
+    _discord_webhook.set(url)
+    return email
 
 
 def storage():
@@ -261,10 +322,7 @@ def storage():
 
 
 def webhook_url():
-    profile = _profile.get()
-    if profile is not None and (not profile[0] or profile[0].casefold() != os.getenv("EMAIL_USERNAME","").casefold()):
-        return ""
-    return os.getenv("DISCORD_WEBHOOK_URL","").strip()
+    return _discord_webhook.get()
 
 
 def outbox():
@@ -305,7 +363,9 @@ def discord_request(request):
             return urlopen(request, timeout=25)
         except HTTPError as exc:
             if exc.code != 429 or attempt == 4:
-                raise
+                error = RuntimeError(f"O Discord recusou a requisição (HTTP {exc.code}).")
+                error.code = exc.code
+                raise error from None
             delay = float(json.loads(exc.read()).get("retry_after", 2))
             if not 0 <= delay <= 60:
                 raise RuntimeError("Discord solicitou uma pausa longa. Avisos pendentes foram preservados.")
@@ -559,10 +619,26 @@ def main() -> int:
     parser.add_argument("--csv", help="Também salvar uma cópia em CSV neste caminho.")
     parser.add_argument("--marcar-como-lido", action="store_true", help="Marca como lidos os emails processados.")
     parser.add_argument("--nao-lidos", action="store_true", help="Busca somente emails não lidos (usar na automação de logon).")
+    config = parser.add_mutually_exclusive_group()
+    config.add_argument("--proteger-credenciais", action="store_true", help="Move os segredos do .env para o Windows.")
+    config.add_argument("--configurar-discord", action="store_true", help="Guarda o webhook do Discord no Windows.")
     args = parser.parse_args()
     if args.dias < 1 or args.limite < 0:
         parser.error("--dias precisa ser maior que zero e --limite não pode ser negativo.")
     try:
+        if args.proteger_credenciais:
+            migrated = protect_dotenv(BASE)
+            safe_print("Credenciais migradas." if migrated else "Nenhuma credencial no .env.")
+            return 0
+        if args.configurar_discord:
+            address = load_profile(BASE)
+            if not address:
+                raise RuntimeError("Conecte seu Gmail pelo dashboard antes de configurar o Discord.")
+            if not sys.stdin.isatty():
+                raise RuntimeError("Abra um terminal interativo para informar o webhook.")
+            conta.persist_webhook(BASE, address, getpass.getpass("Webhook do Discord: ").strip())
+            safe_print("Webhook salvo no Gerenciador de Credenciais do Windows.")
+            return 0
         if not load_profile(BASE):
             raise RuntimeError("Conecte sua conta no dashboard para usar a automação.")
         results, scanned = scan(args.dias, args.limite, args.pasta, mark_read=args.marcar_como_lido, unread_only=args.nao_lidos)

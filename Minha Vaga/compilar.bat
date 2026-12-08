@@ -28,7 +28,7 @@ echo [3/4] Gerando o executavel...
 if exist "Minha Vaga.spec" (
   %PY% -m PyInstaller --noconfirm --clean "Minha Vaga.spec"
 ) else (
-  %PY% -m PyInstaller --noconfirm --clean --onefile --windowed --hidden-import win32timezone --name "Minha Vaga" --icon "minha-vaga.ico" --add-data "ui;ui" --add-data "minha-vaga.ico;." dashboard.py
+  %PY% -m PyInstaller --noconfirm --clean --onefile --windowed --hidden-import win32timezone --name "Minha Vaga" --icon "minha-vaga.ico" --add-data "ui/index.html;ui" --add-data "ui/app.js;ui" --add-data "ui/styles.css;ui" --add-data "ui/fonts/*.ttf;ui/fonts" --add-data "minha-vaga.ico;." dashboard.py
 )
 if errorlevel 1 goto erro
 

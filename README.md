@@ -10,7 +10,7 @@ No painel, você pode revisar as mensagens de hoje, dos últimos 7 dias ou dos �
 Com Python 3.10 ou superior, abra um terminal na pasta do projeto e execute:
 
 ```powershell
-python -m pip install pywebview
+python -m pip install pywebview pywin32
 python dashboard.py --demo
 ```
 
@@ -18,10 +18,11 @@ A demonstração funciona sem conta de e-mail ou webhook. Para conferir um resul
 
 ## Use sua conta do Gmail
 
-1. Copie `.env.example` para `.env`.
-2. Preencha `EMAIL_IMAP_HOST`, `EMAIL_IMAP_PORT`, `EMAIL_USERNAME` e `EMAIL_PASSWORD` com os dados da sua conta IMAP. No Gmail, use uma senha de aplicativo.
-3. Se quiser receber notificações, preencha `DISCORD_WEBHOOK_URL` com o webhook do canal escolhido.
-4. Abra o painel com `python dashboard.py`.
+Ao abrir o executável, use a tela **Entrar no painel**. Para conectar um novo Gmail, informe o endereço do Gmail e a senha de aplicativo do Google e clique em **Conectar conta**. O painel verifica o acesso antes de salvar a credencial no Gerenciador de Credenciais do usuário do Windows. Nas próximas aberturas, escolha **Continuar como** para usar a conta salva. A opção **Explorar demonstração** abre os exemplos sem Gmail. Dentro do painel, abra **Gerenciar conta** para trocar de endereço. Use **Desconectar** para remover a senha salva. O agendamento da mesma instalação utiliza a conta selecionada.
+
+Se a senha do Gmail ou o webhook ainda estiverem no `.env` de uma versão anterior, execute `python minha_vaga.py --proteger-credenciais` na pasta dessa instalação. O comando importa as credenciais para o Gerenciador de Credenciais e remove as entradas sigilosas do arquivo. Uma conta já conectada no painel tem prioridade sobre a senha do arquivo.
+
+Para cadastrar ou trocar o webhook, conecte o Gmail no painel e execute `python minha_vaga.py --configurar-discord`. Cole a URL quando o terminal pedir. O webhook fica associado ao Gmail conectado e é usado pelo agente no Python. Mantenha apenas configurações como o endereço de e-mail no `.env`.
 
 | Como você usa | Quais e-mails entram | O que acontece no Gmail |
 | --- | --- | --- |
@@ -43,7 +44,7 @@ A suíte usa mensagens fictícias e IMAP simulado para verificar os limites dos 
 
 ## Gerar o executável
 
-No Windows, execute `compilar.bat` para instalar as dependências de compilação e gerar `dist\Minha Vaga.exe`. O script também copia o executável para a pasta do projeto. Para usar uma conta real, mantenha o `.env` ao lado do executável.
+No Windows, execute `compilar.bat` para instalar as dependências de compilação e gerar `dist\Minha Vaga.exe`. O script também copia o executável para a pasta do projeto. Para usar uma conta real, conecte o Gmail na tela de login.
 
 ## Onde encontrar cada parte
 
